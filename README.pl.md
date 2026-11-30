@@ -35,7 +35,7 @@ Wszystko z trybu Podstawowego oraz dodatkowo:
 > ⚠️ **Zasada bezpieczeństwa:** Nigdy nie uruchamiaj obcych skryptów komendą `curl ... | sudo bash`. Zawsze najpierw pobierz skrypt i obejrzyj jego kod.
 
 ```bash
-git clone https://github.com/TWOJ-LOGIN/TuxCheck.git
+git clone https://github.com/WaszInformatyk/TuxCheck.git
 cd TuxCheck
 less tuxcheck.sh          # przejrzyj kod przed uruchomieniem
 sudo bash tuxcheck.sh     # tryb interaktywny (wybór języka i trybu skanu)
