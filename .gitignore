@@ -1,0 +1,8 @@
+# Ignore generated audit report folders
+tuxcheck_*/
+audyt_systemu_*/
+
+# Ignore raw log files and local test outputs
+*.log
+00_SUMMARY.txt
+00_PODSUMOWANIE.txt
