@@ -3,13 +3,13 @@
 # ==============================================================================
 # TuxCheck - Read-only security, health & hygiene audit for home Linux desktops
 # Target systems: Linux Mint / Ubuntu / Debian (APT-based)
-# AI-ready: Generates structured .log files, 00_SUMMARY.txt & AGENTS.md
+# AI-ready: Generates structured .txt files, 00_SUMMARY.txt & AGENTS.md
 # ==============================================================================
 
 set -u
 shopt -s nullglob
 
-VERSION="0.1.0"
+VERSION="0.2.0"
 
 show_help() {
   cat << 'EOF'
@@ -19,21 +19,24 @@ Usage:
   sudo bash tuxcheck.sh [OPTIONS]
 
 Options:
-  -b, --basic          Run quick preventive checkup (~30-60s)
-  -f, --full           Run full deep security audit (~3-15m)
-  -l, --lang <en|pl>   Set interface & report language (default: auto-detect)
-  -h, --help           Show this help message
+  -b, --basic           Run quick preventive checkup (~30-60s)
+  -f, --full            Run full deep security audit (~3-15m)
+  -l, --lang <en|pl>    Set interface & report language (default: auto-detect)
+  -o, --output <dir>    Parent directory for report folder (default: current dir)
+  -h, --help            Show this help message
 
 Examples:
   sudo bash tuxcheck.sh
   sudo bash tuxcheck.sh --basic --lang pl
-  sudo bash tuxcheck.sh --full --lang en
+  sudo bash tuxcheck.sh --full --lang en -o ~/reports
 EOF
 }
 
 # --- 1. Parse CLI arguments ---
 LANG_CODE=""
 MODE=""
+CUSTOM_OUT_BASE=""
+CALLER_PWD="$(pwd)"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -51,6 +54,14 @@ while [ $# -gt 0 ]; do
         exit 1
       fi
       LANG_CODE="$2"
+      shift 2
+      ;;
+    --output|-o)
+      if [ $# -lt 2 ]; then
+        echo "Error: --output requires a directory path." >&2
+        exit 1
+      fi
+      CUSTOM_OUT_BASE="$2"
       shift 2
       ;;
     --help|-h)
@@ -71,7 +82,7 @@ load_locale_en() {
   T[err_need_root]="This script requires root privileges (read-only access to system settings). Run: sudo bash $0"
   T[err_need_apt]="Error: Currently only Debian / Ubuntu / Linux Mint (apt) systems are supported."
   T[banner_title]="TuxCheck v${VERSION} - Linux Home Security & Health Checkup"
-  T[banner_sub]="Read-only mode: no system settings will be modified. Outputs are AI-ready."
+  T[banner_sub]="Read-only mode: no system settings will be modified. Outputs are AI-ready (.txt)."
   T[choose_mode]="Choose scan mode:"
   T[mode_1_title]="[1] Quick Preventive Checkup (~30-60 sec) - RECOMMENDED"
   T[mode_1_desc]="    (disk health SMART, updates, firewall, autostart, Timeshift, Lynis)"
@@ -99,11 +110,17 @@ load_locale_en() {
   T[skipped_install]="Skipped installation. Running checks for currently installed tools."
   T[prompt_clamav]="Also run ClamAV antivirus scan on /home (slow, ~250MB DB download)? [y/N]: "
   T[installing_clamav]="Installing ClamAV and updating virus signatures..."
+  T[counting_files]="Preparing ClamAV progress meter (counting files in /home)..."
   T[starting_audit]="Starting audit"
   T[step_ok_lbl]="OK"
   T[step_warn_lbl]="DONE WITH NOTES"
+  T[step_interrupted]="SKIPPED / INTERRUPTED"
   T[word_lines]="lines"
   T[word_code]="code"
+  T[ctrl_c_hint]="Ctrl+C: skip"
+  T[prompt_continue]="Stage interrupted (partial data saved). Continue to remaining stages? [Y/n]: "
+  T[stopped_early]="Audit stopped early by user. Partial reports saved."
+  T[aborted_msg]="Audit aborted by user."
   T[step_1_title]="System, RAM, disk space, updates & Timeshift"
   T[step_2_title]="Physical disk health (SMART) & pstore"
   T[step_3_title]="Failed services & critical kernel logs"
@@ -119,21 +136,21 @@ load_locale_en() {
   T[sum_mode]="Mode"
   T[sum_os]="System"
   T[sum_host]="Host"
-  T[sum_files_hdr]="GENERATED LOG FILES:"
+  T[sum_files_hdr]="GENERATED REPORT FILES (.txt):"
   T[done_title]="DONE! Audit finished without modifying your system."
   T[done_dir]="Report folder"
   T[done_next]="WHAT TO DO NEXT?"
   T[done_opencode]="1. If using OpenCode in terminal:"
   T[done_opencode_prompt]="   and ask: Analyze this audit and tell me in simple terms what to improve."
   T[done_webchat]="2. If using a web AI chat (ChatGPT / Claude / Gemini):"
-  T[done_webchat_hint]="   Paste 00_SUMMARY.txt first, then any .log files you want explained."
+  T[done_webchat_hint]="   Upload/paste 00_SUMMARY.txt first, then any .txt files you want explained."
 }
 
 load_locale_pl() {
   T[err_need_root]="Ten skrypt wymaga uprawnień administratora (tylko do odczytu ustawień). Uruchom: sudo bash $0"
   T[err_need_apt]="Błąd: Obecnie wspierane są wyłącznie systemy Debian / Ubuntu / Linux Mint (apt)."
   T[banner_title]="TuxCheck v${VERSION} - Przegląd bezpieczeństwa i stanu domowego Linuksa"
-  T[banner_sub]="Tryb tylko do odczytu: niczego nie zmienia w systemie. Wyniki gotowe dla AI."
+  T[banner_sub]="Tryb tylko do odczytu: niczego nie zmienia w systemie. Wyniki w .txt gotowe dla AI."
   T[choose_mode]="Wybierz tryb skanowania:"
   T[mode_1_title]="[1] Szybki przegląd profilaktyczny (ok. 30-60 sek.) - ZALECANY"
   T[mode_1_desc]="    (kondycja dysków SMART, aktualizacje, zapora, autostart, Timeshift, Lynis)"
@@ -161,11 +178,17 @@ load_locale_pl() {
   T[skipped_install]="Pominięto instalację. Wykonuję testy dla dostępnych narzędzi."
   T[prompt_clamav]="Czy uruchomić też skan antywirusowy ClamAV na /home (długi skan, baza ~250MB)? [t/N]: "
   T[installing_clamav]="Instaluję ClamAV i pobieram bazę sygnatur..."
+  T[counting_files]="Przygotowuję pasek postępu ClamAV (zliczam pliki w /home)..."
   T[starting_audit]="Rozpoczynam audyt"
   T[step_ok_lbl]="OK"
   T[step_warn_lbl]="ZAKOŃCZONO Z UWAGAMI"
+  T[step_interrupted]="PRZERWANO / POMINIĘTO"
   T[word_lines]="linii"
   T[word_code]="kod"
+  T[ctrl_c_hint]="Ctrl+C: pomiń"
+  T[prompt_continue]="Przerwano etap (częściowy wynik zapisano). Kontynuować kolejne etapy? [T/n]: "
+  T[stopped_early]="Audyt zatrzymany wcześniej przez użytkownika. Zapisano zebrane raporty."
+  T[aborted_msg]="Audyt przerwany przez użytkownika."
   T[step_1_title]="System, RAM, miejsce na dysku, aktualizacje i Timeshift"
   T[step_2_title]="Kondycja fizyczna dysków (SMART) i pstore"
   T[step_3_title]="Usługi z błędami oraz logi krytyczne jądra"
@@ -181,17 +204,16 @@ load_locale_pl() {
   T[sum_mode]="Tryb"
   T[sum_os]="System"
   T[sum_host]="Host"
-  T[sum_files_hdr]="WYGENEROWANE PLIKI LOGÓW:"
+  T[sum_files_hdr]="WYGENEROWANE PLIKI RAPORTU (.txt):"
   T[done_title]="GOTOWE! Audyt zakończony bez modyfikowania systemu."
   T[done_dir]="Folder z raportami"
   T[done_next]="CO TERAZ ZROBIĆ?"
   T[done_opencode]="1. Jeśli używasz OpenCode w terminalu:"
   T[done_opencode_prompt]="   i wpisz: Przeanalizuj raport i napisz prostym językiem, co poprawić."
   T[done_webchat]="2. Jeśli używasz czatu AI w przeglądarce (ChatGPT / Claude / Gemini):"
-  T[done_webchat_hint]="   Wklej najpierw 00_SUMMARY.txt, a potem wybrane pliki .log do analizy."
+  T[done_webchat_hint]="   Wrzuć najpierw 00_SUMMARY.txt, a potem wybrane pliki .txt do analizy."
 }
 
-# Detect default language
 detect_default_lang() {
   local sys_lang="${LC_ALL:-${LANG:-}}"
   if [ -z "$sys_lang" ] && [ -f /etc/default/locale ]; then
@@ -249,32 +271,58 @@ if ! have apt-get; then
   exit 1
 fi
 
-# --- 4. Setup safe output directory ---
+# --- 4. Setup output directory (current working dir by default) ---
 REAL_USER="${SUDO_USER:-root}"
 REAL_HOME=$(getent passwd "$REAL_USER" | cut -d: -f6)
 TIMESTAMP=$(date +"%Y-%m-%d_%H-%M-%S")
 
-DESKTOP_DIR=""
-if [ "$REAL_USER" != "root" ] && have runuser; then
-  DESKTOP_DIR=$(runuser -u "$REAL_USER" -- xdg-user-dir DESKTOP 2>/dev/null || true)
-elif have xdg-user-dir; then
-  DESKTOP_DIR=$(xdg-user-dir DESKTOP 2>/dev/null || true)
-fi
-
-if [ -n "$DESKTOP_DIR" ] && [ -d "$DESKTOP_DIR" ] && [ "$DESKTOP_DIR" != "$REAL_HOME" ]; then
-  BASE_DIR="$DESKTOP_DIR"
-else
+if [ -n "$CUSTOM_OUT_BASE" ]; then
+  BASE_DIR="$CUSTOM_OUT_BASE"
+elif [ "$CALLER_PWD" = "/" ]; then
   BASE_DIR="$REAL_HOME"
+else
+  BASE_DIR="$CALLER_PWD"
 fi
 
-OUT_DIR="${BASE_DIR}/tuxcheck_${TIMESTAMP}"
+mkdir -p "$BASE_DIR"
+OUT_DIR="${BASE_DIR%/}/tuxcheck_${TIMESTAMP}"
 umask 077
 mkdir -p "$OUT_DIR"
 
 SUMMARY_FILE="${OUT_DIR}/00_SUMMARY.txt"
 AGENTS_FILE="${OUT_DIR}/AGENTS.md"
 
-# --- 5. Interactive mode choice if not passed via flag ---
+# --- 5. Signal handling for safe per-stage interruption (Ctrl+C) ---
+CURRENT_CMD_PID=""
+INTERRUPTED_STAGE=0
+STOP_AUDIT=0
+IN_RUN_STEP=0
+TOTAL_CLAM_FILES=0
+
+fix_permissions() {
+  if [ -d "${OUT_DIR:-}" ] && [ "${REAL_USER:-root}" != "root" ]; then
+    chown -R "${REAL_USER}:${REAL_USER}" "$OUT_DIR" 2>/dev/null || true
+  fi
+}
+
+handle_sigint() {
+  if [ "$IN_RUN_STEP" -eq 1 ] && [ -n "$CURRENT_CMD_PID" ]; then
+    INTERRUPTED_STAGE=1
+    if have pkill; then
+      pkill -TERM -P "$CURRENT_CMD_PID" 2>/dev/null || true
+    fi
+    kill -TERM "$CURRENT_CMD_PID" 2>/dev/null || true
+  else
+    echo
+    echo "${T[aborted_msg]}"
+    fix_permissions
+    exit 130
+  fi
+}
+
+trap handle_sigint INT
+
+# --- 6. Interactive mode choice if not passed via flag ---
 RUN_CLAMAV="no"
 
 if [ -z "$MODE" ]; then
@@ -298,7 +346,7 @@ if [ -z "$MODE" ]; then
   esac
 fi
 
-# --- 6. Tool detection & optional installer ---
+# --- 7. Tool detection & optional installer ---
 echo
 echo "${T[checking_tools]}"
 
@@ -389,7 +437,7 @@ if [ "$MODE" = "full" ]; then
   fi
 fi
 
-# --- 7. Runner helper ---
+# --- 8. Runner helper with live timer, ClamAV % progress & Ctrl+C skip ---
 CURRENT_STEP=0
 if [ "$MODE" = "basic" ]; then
   TOTAL_STEPS=6
@@ -404,11 +452,24 @@ run_step() {
   local filename="$1"
   local title="$2"
   local func="$3"
+  local progress_mode="${4:-timer}"
   local logfile="${OUT_DIR}/${filename}"
-  local rc lines
+  local rawfile="${OUT_DIR}/.${filename}.raw"
+  local start_ts now_ts elapsed mm ss scanned pct rc lines cont_ans
+
+  if [ "$STOP_AUDIT" -eq 1 ]; then
+    return 0
+  fi
 
   CURRENT_STEP=$((CURRENT_STEP + 1))
-  printf "[%d/%d] %-54s ... " "$CURRENT_STEP" "$TOTAL_STEPS" "$title"
+  INTERRUPTED_STAGE=0
+  IN_RUN_STEP=1
+  start_ts=$(date +%s)
+
+  if [ "$progress_mode" = "clamav" ] && have clamscan; then
+    printf '%s\n' "${T[counting_files]}"
+    TOTAL_CLAM_FILES=$(find /home -xdev -type f 2>/dev/null | wc -l | tr -d ' ')
+  fi
 
   {
     echo "=================================================================="
@@ -416,21 +477,72 @@ run_step() {
     echo "DATE:  $(date -Is)"
     echo "=================================================================="
     "$func"
-  } 2>&1 | strip_ansi > "$logfile"
+  } > "$rawfile" 2>&1 &
 
-  rc=${PIPESTATUS[0]}
+  CURRENT_CMD_PID=$!
+
+  while kill -0 "$CURRENT_CMD_PID" 2>/dev/null; do
+    now_ts=$(date +%s)
+    elapsed=$((now_ts - start_ts))
+    mm=$((elapsed / 60))
+    ss=$((elapsed % 60))
+
+    if [ "$progress_mode" = "clamav" ] && [ "${TOTAL_CLAM_FILES:-0}" -gt 0 ]; then
+      scanned=$(wc -l < "$rawfile" 2>/dev/null | tr -d ' ')
+      if [ "$scanned" -gt 4 ]; then
+        scanned=$((scanned - 4))
+      else
+        scanned=0
+      fi
+      pct=$((scanned * 100 / TOTAL_CLAM_FILES))
+      if [ "$pct" -gt 99 ]; then
+        pct=99
+      fi
+      printf '\r[%d/%d] %-42.42s ... %3d%% (%s/%s) %02d:%02d [%s]' \
+        "$CURRENT_STEP" "$TOTAL_STEPS" "$title" "$pct" "$scanned" "$TOTAL_CLAM_FILES" "$mm" "$ss" "${T[ctrl_c_hint]}"
+    else
+      printf '\r[%d/%d] %-50.50s ... %02d:%02d [%s]' \
+        "$CURRENT_STEP" "$TOTAL_STEPS" "$title" "$mm" "$ss" "${T[ctrl_c_hint]}"
+    fi
+    sleep 0.25 || true
+  done
+
+  wait "$CURRENT_CMD_PID"
+  rc=$?
+  CURRENT_CMD_PID=""
+  IN_RUN_STEP=0
+
+  # Clean raw output (and filter ': OK$' noise for ClamAV)
+  if [ "$progress_mode" = "clamav" ]; then
+    grep -v ': OK$' "$rawfile" | strip_ansi > "$logfile" || true
+  else
+    strip_ansi < "$rawfile" > "$logfile"
+  fi
+  rm -f "$rawfile"
+
   lines=$(wc -l < "$logfile" | tr -d ' ')
 
-  if [ "$rc" -eq 0 ]; then
+  # Clear live progress line and print final status
+  printf '\r\033[K[%d/%d] %-50.50s ... ' "$CURRENT_STEP" "$TOTAL_STEPS" "$title"
+
+  if [ "$INTERRUPTED_STAGE" -eq 1 ]; then
+    printf '%s (%s: %s)\n' "${T[step_interrupted]}" "${T[word_lines]}" "$lines"
+    echo "[INTERRUPTED] ${filename} | ${title} (${lines} lines)" >> "$SUMMARY_FILE"
+    read -r -p "${T[prompt_continue]}" cont_ans
+    if [[ "$cont_ans" =~ ^[nN]$ ]]; then
+      echo "${T[stopped_early]}"
+      STOP_AUDIT=1
+    fi
+  elif [ "$rc" -eq 0 ]; then
     printf '%s (%s: %s)\n' "${T[step_ok_lbl]}" "${T[word_lines]}" "$lines"
-    echo "[OK]      ${filename} | ${title} (${lines} lines)" >> "$SUMMARY_FILE"
+    echo "[OK]          ${filename} | ${title} (${lines} lines)" >> "$SUMMARY_FILE"
   else
     printf '%s (%s: %s, %s: %s)\n' "${T[step_warn_lbl]}" "${T[word_code]}" "$rc" "${T[word_lines]}" "$lines"
-    echo "[NOTE:$rc] ${filename} | ${title} (${lines} lines)" >> "$SUMMARY_FILE"
+    echo "[NOTE:$rc]     ${filename} | ${title} (${lines} lines)" >> "$SUMMARY_FILE"
   fi
 }
 
-# --- 8. Audit stage functions ---
+# --- 9. Audit stage functions ---
 
 step_system_updates() {
   echo "--- OS & KERNEL ---"
@@ -664,15 +776,19 @@ step_rootkits() {
 }
 
 step_clamav() {
-  echo "--- CLAMAV SCAN (/home, infected files only) ---"
+  echo "--- CLAMAV SCAN (/home, infected files & summary only) ---"
   if have clamscan; then
-    clamscan -r -i --max-filesize=100M --max-scansize=100M /home 2>&1 || true
+    if have stdbuf; then
+      stdbuf -oL clamscan -r --max-filesize=100M --max-scansize=100M /home 2>&1 || true
+    else
+      clamscan -r --max-filesize=100M --max-scansize=100M /home 2>&1 || true
+    fi
   else
     echo "clamscan is not installed."
   fi
 }
 
-# --- 9. Generate 00_SUMMARY.txt & localized AGENTS.md ---
+# --- 10. Generate 00_SUMMARY.txt & localized AGENTS.md ---
 {
   echo "${T[sum_header]}"
   echo "${T[sum_date]}:   $(date -Is)"
@@ -692,8 +808,8 @@ write_agents_md() {
 Użytkownik korzysta z domowego komputera z systemem **Linux Mint / Debian / Ubuntu** i niedawno przeniósł się z Windowsa. Brakuje mu poczucia bezpieczeństwa znanego z programów antywirusowych i oczekuje jasnych, praktycznych wskazówek bez straszenia żargonem.
 
 ## Jak przeprowadzić analizę
-1. Zacznij od przeczytania pliku `00_SUMMARY.txt`, aby poznać strukturę raportu.
-2. Przeanalizuj pliki `.log` w tym katalogu.
+1. Zacznij od przeczytania pliku `00_SUMMARY.txt`, aby poznać strukturę raportu i sprawdzić, czy któryś etap został przerwany (`[INTERRUPTED]`).
+2. Przeanalizuj pliki `.txt` w tym katalogu.
 3. **Zachowaj krytyczny dystans do fałszywych alarmów (false positives):**
    - `rkhunter` na Debianie/Ubuntu/Mint często ostrzega przed standardowymi skryptami powłoki (np. `lwp-request`, `egrep`, `fgrep`, `which.debianutils`) lub ukrytymi plikami konfiguracyjnymi w `/etc` – zweryfikuj kontekst przed zaalarmowaniem użytkownika.
    - `chkrootkit` potrafi zgłaszać `INFECTED` dla normalnych procesów sieciowych (np. `dhclient` / `packet_socket`).
@@ -715,8 +831,8 @@ EOF
 The user runs a **home Linux desktop (Linux Mint / Debian / Ubuntu)** and recently switched from Windows. They miss the reassurance of a Windows antivirus shield and want clear, calm, practical advice without intimidating technical jargon.
 
 ## How to Analyze
-1. Start by reading `00_SUMMARY.txt` to understand the generated files.
-2. Inspect the `.log` files in this directory.
+1. Start by reading `00_SUMMARY.txt` to understand the generated files and check if any stage was interrupted (`[INTERRUPTED]`).
+2. Inspect the `.txt` files in this directory.
 3. **Watch out for common Linux false positives:**
    - `rkhunter` on Debian/Ubuntu/Mint frequently flags standard shell script replacements (e.g., `lwp-request`, `egrep`, `fgrep`, `which.debianutils`) or hidden config files in `/etc` — verify before alarming the user.
    - `chkrootkit` can report `INFECTED` due to normal networking processes (like `dhclient` / `packet_socket`).
@@ -735,31 +851,28 @@ EOF
 
 write_agents_md
 
-# --- 10. Execute stages ---
+# --- 11. Execute stages ---
 echo
 printf '%s (%s) -> %s\n' "${T[starting_audit]}" "$MODE" "$OUT_DIR"
 echo
 
-run_step "01_system_updates.log"   "${T[step_1_title]}" step_system_updates
-run_step "02_disks_smart.log"      "${T[step_2_title]}" step_disks_health
-run_step "03_system_errors.log"    "${T[step_3_title]}" step_system_errors
-run_step "04_network_firewall.log" "${T[step_4_title]}" step_network_firewall
-run_step "05_users_autostart.log"  "${T[step_5_title]}" step_users_autostart
-run_step "06_lynis_audit.log"      "${T[step_6_title]}" step_lynis
+run_step "01_system_updates.txt"   "${T[step_1_title]}" step_system_updates
+run_step "02_disks_smart.txt"      "${T[step_2_title]}" step_disks_health
+run_step "03_system_errors.txt"    "${T[step_3_title]}" step_system_errors
+run_step "04_network_firewall.txt" "${T[step_4_title]}" step_network_firewall
+run_step "05_users_autostart.txt"  "${T[step_5_title]}" step_users_autostart
+run_step "06_lynis_audit.txt"      "${T[step_6_title]}" step_lynis
 
 if [ "$MODE" = "full" ]; then
-  run_step "07_deep_files_kernel.log" "${T[step_7_title]}" step_deep_files_kernel
-  run_step "08_debsums_integrity.log" "${T[step_8_title]}" step_debsums
-  run_step "09_rootkit_scanners.log"  "${T[step_9_title]}" step_rootkits
+  run_step "07_deep_files_kernel.txt" "${T[step_7_title]}" step_deep_files_kernel
+  run_step "08_debsums_integrity.txt" "${T[step_8_title]}" step_debsums
+  run_step "09_rootkit_scanners.txt"  "${T[step_9_title]}" step_rootkits
   if [ "$RUN_CLAMAV" = "yes" ]; then
-    run_step "10_clamav_scan.log"     "${T[step_10_title]}" step_clamav
+    run_step "10_clamav_scan.txt"     "${T[step_10_title]}" step_clamav "clamav"
   fi
 fi
 
-# Give folder ownership back to the regular user
-if [ "$REAL_USER" != "root" ]; then
-  chown -R "${REAL_USER}:${REAL_USER}" "$OUT_DIR"
-fi
+fix_permissions
 
 echo
 echo "======================================================================"
