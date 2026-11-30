@@ -43,7 +43,7 @@ Everything in Basic mode, plus:
 > ⚠️ **Security rule:** Never pipe remote scripts directly into `sudo bash` (`curl ... | sudo bash`). Always download and inspect scripts first.
 
 ```bash
-git clone https://github.com/YOUR-USERNAME/TuxCheck.git
+git clone https://github.com/WaszInformatyk/TuxCheck.git
 cd TuxCheck
 less tuxcheck.sh          # inspect the code
 sudo bash tuxcheck.sh     # interactive mode (choose EN/PL & Basic/Full)
