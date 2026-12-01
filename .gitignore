@@ -1,8 +1,8 @@
 # Ignore generated audit report folders
 tuxcheck_*/
-audyt_systemu_*/
+tuxcheckpro_*/
 
 # Ignore raw log files and local test outputs
-*.log
+*.txt
 00_SUMMARY.txt
 00_PODSUMOWANIE.txt
