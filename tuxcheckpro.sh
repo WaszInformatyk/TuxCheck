@@ -148,7 +148,7 @@ load_locale_en() {
   T[sum_files]="GENERATED REPORT FILES (.txt):"
   T[done_hdr]="AUDIT COMPLETE (read-only, secrets redacted)"
   T[done_dir]="Report directory"
-  T[done_ai]="Run OpenCode in folder:  cd \"%s\" && opencode"
+  T[done_ai]="Run OpenCode in folder:"
 }
 
 load_locale_pl() {
@@ -205,7 +205,7 @@ load_locale_pl() {
   T[sum_files]="WYGENEROWANE PLIKI RAPORTU (.txt):"
   T[done_hdr]="AUDYT ZAKOŃCZONY (read-only, sekrety zamaskowane)"
   T[done_dir]="Katalog z raportami"
-  T[done_ai]="Uruchom OpenCode w katalogu:  cd \"%s\" && opencode"
+  T[done_ai]="Uruchom OpenCode w katalogu:"
 }
 
 detect_default_lang() {
@@ -975,5 +975,5 @@ echo "  ${C_GREEN}${C_BOLD}${T[done_hdr]}${C_RESET}"
 echo "  ${T[done_dir]}: ${C_BOLD}${OUT_DIR}${C_RESET}"
 echo "${C_CYAN}======================================================================${C_RESET}"
 echo
-printf "${T[done_ai]}\n" "$OUT_DIR"
+printf '%s  cd "%s" && opencode\n' "${T[done_ai]}" "$OUT_DIR"
 echo
