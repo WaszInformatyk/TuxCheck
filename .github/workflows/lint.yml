@@ -11,9 +11,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Run ShellCheck on tuxcheck.sh
-        uses: ludeeus/action-shellcheck@master
-        with:
-          scandir: '.'
+      - name: Run ShellCheck on all scripts
+        run: |
+          shellcheck --version
+          find . -maxdepth 2 -name "*.sh" -print0 | xargs -0 shellcheck
