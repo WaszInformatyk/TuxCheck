@@ -4,7 +4,7 @@
 
 **TuxCheck** to zestaw skryptów audytowych działających w trybie tylko do odczytu (*read-only*) dla systemów Linux z rodziny Debian/Ubuntu/Linux Mint, które generują uporządkowane raporty gotowe do analizy przez AI.
 
-> **Status projektu:** Projekt w fazie budowy. Na ten moment aktywny rozwój jest tymczasowo wstrzymany z powodu braku czasu — zgłoszenia funkcji, Pull Requesty oraz testy społecznościowe są obecnie zawieszone.
+> **Status projektu:** Projekt w fazie budowy. Na ten moment aktywny rozwój jest tymczasowo wstrzymany z powodu braku czasu — zgłoszenia funkcji, Pull Requesty są obecnie zawieszone.
 
 W repozytorium znajdują się dwa osobne narzędzia do różnych zastosowań:
 
