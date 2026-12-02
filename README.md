@@ -1,137 +1,152 @@
 # TuxCheck 🛡️🐧
 
-A security, health, and hygiene checkup script for **home Linux desktops** (Linux Mint, Ubuntu, Debian), designed for people coming from Windows and for analysis with **AI agents** (such as OpenCode) or web LLMs.
+[Polska wersja (README.pl.md)](README.pl.md)
 
-> 🇵🇱 **Polska wersja dokumentacji:** [README.pl.md](README.pl.md)
+**TuxCheck** is a collection of read-only Bash audit scripts for Debian-based Linux systems that produce structured, AI-ready diagnostic reports.
 
-## Why TuxCheck?
+> **Project status:** Work in progress. Active development is currently paused due to limited availability, so new features, pull requests, and community testing are on hold for now.
 
-Newcomers switching from Windows often miss an "antivirus shield" that reassures them their system is healthy. Enterprise Linux tools are built for servers and overwhelm desktop users with noisy jargon.
+The repository contains two separate tools tailored to different use cases:
 
-**TuxCheck** bridges this gap:
+| Script | Version | Target Audience | Systems | Key Features |
+| :--- | :--- | :--- | :--- | :--- |
+| **`tuxcheck.sh`** | `0.4.0` | **Home desktop users** | Linux Mint / Ubuntu / Debian | Quick (~30–60s) or Full (~3–15m) scan, Timeshift/SMART/UFW/AppArmor checks, optional `--redact`, generates `00_AI_CONTEXT.md` |
+| **`tuxcheckpro.sh`** | `0.2.1` | **Small servers & VPS** | Debian / Ubuntu (Bash 4.0+) | Interactive ASCII checkbox menu (12 modules), Web/TLS/PHP/WordPress/Docker/DB checks, low I/O, automatic secret masking, `--fail-on` for cron/CI |
 
-1. Runs proven Linux diagnostic and security tools **without changing system settings**. Optional tool installation and ClamAV signature refresh happen only after explicit consent.
-2. Produces compact, AI-oriented reports instead of one giant dump.
-3. Generates a **single paste-ready file** — `00_AI_CONTEXT.md` — with instructions, quick facts, automatic observations, coverage, limitations, and stage digests.
-4. Keeps raw evidence in separate `0X_*.raw.txt` files, so the AI only reads them when needed.
+---
 
-## What is new in 0.4.0
+## Safety & Read-Only Design
 
-- **`00_AI_CONTEXT.md`** — one file to paste into a web chat (many agents limit uploads to 10 files).
-- **Automatic observations** (`UPD-001`, `DISK-001`, `BACKUP-001`, `NET-001`, …) with severity, clearly marked as candidates, not verdicts.
-- **Quick facts**, **scan coverage**, **tool versions**, and **explicit limitations** in `00_SUMMARY.txt`.
-- **Noise filtering**: rkhunter/chkrootkit known false positives, `lsof +L1` memfd/Chromium noise, grouped `journalctl` errors, and classified `debsums` results.
-- **Correct parsers** for current tools: NVMe/SATA SMART, Timeshift snapshots, security-update counts, `reboot-required`, `unattended-upgrades`, UFW exposure, and `aa-status` (without the invalid `--summary` flag).
-- **Stable parsing**: tools run under `LC_ALL=C.UTF-8` (fallback `C`), while UI messages stay in English or Polish.
-- **Privacy**: `--redact` replaces hostname, username, `/home/...` paths, and IP addresses with placeholders.
-- **Automation**: `--yes` and `--no-install` for non-interactive runs (cron, CI, remote support).
+* **Read-only audit:** Neither script modifies system configuration files, firewall rules, or running services.
+* **No silent package changes:** Missing audit tools are only installed via `apt-get` (or ClamAV virus signatures updated via `freshclam`) if you explicitly confirm when prompted. Use `--no-install` in `tuxcheck.sh` (or decline the prompt / pass `--defaults` / `--all` in `tuxcheckpro.sh`) to skip installation completely.
+* **Ctrl+C handling:** Pressing `Ctrl+C` during a scan interrupts only the current stage, saves partial output, and asks whether to continue with the remaining stages.
+* **Inspect before running:** Never blindly pipe remote scripts into `sudo bash`. Clone or download the repository and review the scripts locally first (`less tuxcheck.sh` / `less tuxcheckpro.sh`).
 
-## Scan Modes
+---
 
-### 1. Basic Mode (`--basic`, ~30–60 seconds) — recommended for routine checkups
+## 1. `tuxcheck.sh` — Home Desktop Audit
 
-- OS, RAM/swap, disk space and inodes, pending `apt` updates, security-update count, reboot-required state, Flatpak updates
-- **Timeshift** snapshot status, last snapshot age, and other backup tools
-- Physical disk health (**SMART** via `smartctl`), NVMe media errors, SATA reallocated/pending sectors, kernel I/O errors, and `pstore`
-- Failed systemd units (with annotations for known harmless services) and grouped kernel/system errors
-- **UFW** status and exposure analysis (public vs loopback listeners, risky ports, NFS/rpcbind, Docker, remote desktop), SSH status, and **AppArmor**
-- Human accounts, `lastlog`, UID 0, empty passwords, `sudo` NOPASSWD, SSH `authorized_keys`, GUI autostart, `cron`, systemd timers, and `/etc/ld.so.preload`
-- **Lynis** (`--quick`) warnings, suggestions, and hardening index
+Designed for everyday Linux desktop users (especially those coming from Windows) who want a clear overview of system health, updates, backups, disk wear, and basic security.
 
-### 2. Full Mode (`--full`, ~3–15 minutes) — deeper security verification
+### What it checks
+* **Basic mode (`--basic`, 6 stages):**
+  1. System info, RAM/swap, disk space & inodes, pending APT/Flatpak updates, `unattended-upgrades`, and Timeshift snapshots
+  2. Physical disk health (SMART for SATA/NVMe), kernel media/I/O errors, and `pstore` crash records
+  3. Failed `systemd` units, critical `journalctl` errors (last 7 days), OOM kills, and recent coredumps
+  4. Firewall status (`UFW` / `nftables` / `iptables`), public vs. local listening ports, Docker port exposure, remote desktop services, SSH status, and AppArmor
+  5. User accounts, empty passwords, `UID 0`, `sudo` / `NOPASSWD` rules, SSH keys, GUI autostart (`~/.config/autostart`), custom `systemd` units/timers, `cron`, and `/etc/ld.so.preload`
+  6. Lynis security audit (warnings & suggestions)
+* **Full mode (`--full`, 9–10 stages):**
+  * Everything in Basic mode, plus:
+  * Deep file & kernel check (SUID, Linux capabilities, out-of-tree kernel modules, `lsof +L1`)
+  * Package file integrity (`debsums`)
+  * Rootkit scanners (`rkhunter` & `chkrootkit`)
+  * Optional ClamAV antivirus scan of `/home` (asks before installing/downloading ~250 MB signature database)
 
-Everything in Basic mode, plus:
-
-- SUID/SGID files with package ownership, file capabilities, immutable files, filtered `lsof +L1`, loaded and on-disk out-of-tree kernel modules
-- Kernel taint, basic sysctl hardening, CPU mitigations, Secure Boot state, and mount options
-- **debsums** integrity verification, split into modified binaries vs configuration/data files
-- **rkhunter** and **chkrootkit**, with OS-upgrade detection, baseline age, and known false-positive filtering
-- Optional **ClamAV** antivirus scan on `/home`
-
-## Supported Systems
-
-- **Linux Mint**
-- **Ubuntu** and official flavors
-- **Debian**
-
-*(Looking for volunteers to help add Fedora/RHEL and Arch support via Pull Requests!)*
-
-## Quick Start
-
-> ⚠️ **Security rule:** Never pipe remote scripts directly into `sudo bash` (`curl ... | sudo bash`). Always download and inspect scripts first.
-
+### Quick Start (`tuxcheck.sh`)
 ```bash
 git clone https://github.com/WaszInformatyk/TuxCheck.git
 cd TuxCheck
-less tuxcheck.sh          # inspect the code
-sudo bash tuxcheck.sh     # interactive mode (choose EN/PL and Basic/Full)
+less tuxcheck.sh
+sudo bash tuxcheck.sh
 ```
 
-## Command-line options
-
+### CLI Options (`tuxcheck.sh`)
 ```text
--b, --basic           Quick preventive checkup (~30-60s)
--f, --full            Full deep security audit (~3-15m)
--l, --lang <en|pl>    Interface and report language (default: auto-detect)
--o, --output <dir>    Parent directory for the report folder
-    --redact          Replace hostname, username, /home paths and IPs
--y, --yes             Assume default answers (non-interactive)
-    --no-install      Never install missing packages
--h, --help            Show help
+Usage:
+  sudo bash tuxcheck.sh [OPTIONS]
+
+Options:
+  -b, --basic           Run quick preventive checkup (~30-60s)
+  -f, --full            Run full deep security audit (~3-15m)
+  -l, --lang <en|pl>    Set interface & report language (default: auto-detect)
+  -o, --output <dir>    Parent directory for report folder (default: current dir)
+      --redact          Replace hostname, username, home paths and IP addresses
+  -y, --yes             Assume default answers (non-interactive)
+      --no-install      Never install missing packages
+  -h, --help            Show help message
 ```
 
-Examples:
-
+**Examples:**
 ```bash
 sudo bash tuxcheck.sh --basic --lang en
-sudo bash tuxcheck.sh --full --lang pl --redact --yes
 sudo bash tuxcheck.sh --full --lang en --no-install -o ~/reports
+sudo bash tuxcheck.sh --full --redact --yes
 ```
 
-## Output files
+---
 
-```text
-00_AI_CONTEXT.md      <- paste this into an AI chat (single bundle)
-00_SUMMARY.txt        <- manifest, instructions, facts, coverage
-AGENTS.md             <- analysis contract for OpenCode / coding agents
-01..10_*.txt          <- full evidence per stage
-0X_*.raw.txt          <- raw logs (journal, rootkit scanners, ClamAV)
-```
+## 2. `tuxcheckpro.sh` — Small Server & VPS Audit
 
-## Privacy by Design
+Modular read-only audit tool with a pure-Bash interactive ASCII checkbox interface, built for Debian/Ubuntu servers and VPS environments.
 
-TuxCheck intentionally **does not** collect `.bash_history`, `/etc/shadow` password hashes, or private SSH keys. Reports still contain your hostname, username, home paths, and local IP addresses.
+### Key differences from `tuxcheck.sh`
+* **12 selectable modules** (modules `01–10` enabled by default; heavy I/O modules `11–12` disabled by default):
+  1. System, Kernel & RAID (`needrestart`, RAM/swap OOM risk, disk/inode thresholds, `mdadm`/`zpool`, APT security updates)
+  2. Disks (SMART) & HW (`lsblk`, virtual disk detection, `smartctl`, `pstore`, `dmesg`)
+  3. Systemd & Journal (`failed` units, `systemd-analyze security`, 48h journal errors)
+  4. Network, FW & BruteForce (`UFW`/`nft`/`iptables` + `DOCKER-USER` bypass check, socket-to-service ownership, `sshd -T`, Fail2Ban/CrowdSec, SSH brute-force summary)
+  5. Web (Nginx/Apache) & TLS (`nginx -t`, live TLS 1.0–1.3 probe, HTTP security headers & effective HTTPS response check, Certbot/SSL expiry & renewal readiness)
+  6. PHP & WordPress Stack (`php.ini` hardening, PHP-FPM, WordPress checksums)
+  7. Docker & Containers (`privileged`, `docker.sock`, `0.0.0.0` bindings, bench checks)
+  8. Databases Exposure (MariaDB/MySQL/PostgreSQL/Redis bind address checks)
+  9. Users, Cron & Kernel (`UID 0`, `sudo`, SSH keys, `lsof +L1`, OOT modules)
+  10. Lynis Server Audit
+  11. Integrity & Rootkits (`debsums`, `rkhunter`, `chkrootkit` — low I/O priority)
+  12. CVE & Web Malware (`Trivy` if manually installed, `ClamAV` on `/var/www`)
+* **Built-in secret redaction:** Automatically masks passwords, Bearer tokens, AWS/GitHub/GitLab/API keys, private key blocks, and credentials in URLs across generated `.txt` files.
+* **Low I/O priority:** Heavy scans run under `nice -n 19` and `ionice -c 3` when available.
+* **Machine-ranked findings & CI/Cron support:** Computes `CRITICAL > HIGH > MEDIUM > LOW` findings directly from tool output and supports `--fail-on <sev>` (returns exit code `2`).
 
-- Use `--redact` before publishing a report or pasting it into a public chat.
-- Redaction replaces the hostname with `HOST`, the username with `USER`, `/home/...` with `/home/USER`, IPv4 addresses with `IP_ADDR`, and IPv6 addresses with `IPV6_ADDR` (while keeping `0.0.0.0` and `127.0.0.1` readable).
-
-## Analyzing Results with AI
-
-### Option A: OpenCode (recommended)
-
+### Quick Start (`tuxcheckpro.sh`)
 ```bash
-cd ~/Desktop/tuxcheck_YYYY-MM-DD_HH-MM-SS
-opencode
+sudo bash tuxcheckpro.sh
 ```
 
-OpenCode automatically reads `AGENTS.md`. Ask:
+**Interactive menu controls:**
+* `Up`/`Down` (or `j`/`k`, `w`/`s`): move cursor
+* `Space`: toggle `[X]` / `[ ]`
+* `A` / `N`: select all / deselect all
+* `Enter`: start selected modules
+* `Q`: quit
 
-> *"Analyze this audit report and tell me in simple terms if my computer is safe and what I should improve."*
+### CLI Options (`tuxcheckpro.sh`)
+```text
+Usage:
+  sudo bash tuxcheckpro.sh [OPTIONS]
 
-### Option B: Web Chat AI (ChatGPT, Claude, Gemini, etc.)
+Options:
+  --defaults            Run default 10 server modules without interactive menu
+  --all                 Run all 12 modules (including heavy scans) without menu
+  -l, --lang <en|pl>    Interface & AGENTS.md language (default: auto-detect)
+  -o, --output <dir>    Parent directory for report folder (default: current dir)
+  --fail-on <sev>       Exit 2 when any finding is at or above <sev>
+                        (critical|high|medium|low) - useful in cron / CI
+  -h, --help            Show help message
+```
 
-1. Paste or upload **`00_AI_CONTEXT.md`** first.
-2. Add a specific `0X_*.txt` file only if the AI asks for details.
-3. Attach `0X_*.raw.txt` only when the AI explicitly requests raw evidence.
+---
 
-The report separates **facts** from **automatic observations**. The observations are candidates for verification, not a diagnosis.
+## Using the Reports with AI
 
-## Call for Testers & Contributors 🚀
+Both scripts create a timestamped directory (ownership is automatically restored to `$SUDO_USER` when invoked with `sudo`):
 
-- **Test it** on different Linux Mint / Ubuntu / Debian versions and report bugs or false positives in **Issues**.
-- **Add your language!** All UI strings live in `load_locale_en()` / `load_locale_pl()` in `tuxcheck.sh`.
-- **Port to other distros** (`dnf` / `pacman` / `rpm -Va`).
+* **`tuxcheck.sh` outputs:** `00_SUMMARY.txt`, `00_AI_CONTEXT.md`, `AGENTS.md`, and stage logs (`01_*.txt` ...).
+  * For **web AI chats** (ChatGPT, Claude, Gemini): paste `00_AI_CONTEXT.md` first (use `--redact` before uploading if you want hostnames, usernames, and IPs masked).
+  * For **terminal AI agents** (e.g. OpenCode): run the agent inside the report folder and ask it to analyze the audit.
+* **`tuxcheckpro.sh` outputs:** `00_SUMMARY.txt` (includes script SHA-256, ranked `FINDINGS`, `COVERAGE`, and stage status `[OK]`, `[NOTE:rc]`, `[KILLED:sig]`, `[INTERRUPTED]`), `AGENTS.md`, and module logs (`01_*.txt` ...).
+
+---
+
+## Requirements
+
+* Debian, Ubuntu, or Linux Mint (`apt-get` based)
+* Bash `4.0+`
+* `root` privileges (`sudo`) for read-only access to system logs, SMART data, firewall rules, and `/etc/shadow` / SSH configuration
+
+---
 
 ## License
 
-Licensed under the **GNU General Public License v3.0 (GPL-3.0-or-later)** — see [LICENSE](LICENSE).
+This project is licensed under the **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`). See [LICENSE](LICENSE) for details.
+

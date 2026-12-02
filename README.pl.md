@@ -1,137 +1,151 @@
 # TuxCheck 🛡️🐧
 
-Skrypt audytu stanu i bezpieczeństwa domowego komputera z systemem **Linux Mint / Ubuntu / Debian**. Powstał z myślą o osobach przesiadających się z Windowsa oraz o analizie wyników przy pomocy agentów AI (np. **OpenCode**) lub czatów LLM.
+[English version (README.md)](README.md)
 
-> 🇬🇧 **English documentation:** [README.md](README.md)
+**TuxCheck** to zestaw skryptów audytowych działających w trybie tylko do odczytu (*read-only*) dla systemów Linux z rodziny Debian/Ubuntu/Linux Mint, które generują uporządkowane raporty gotowe do analizy przez AI.
 
-## Dlaczego powstał TuxCheck?
+> **Status projektu:** Projekt w fazie budowy. Na ten moment aktywny rozwój jest tymczasowo wstrzymany z powodu braku czasu — zgłoszenia funkcji, Pull Requesty oraz testy społecznościowe są obecnie zawieszone.
 
-Osobom przechodzącym z Windowsa na Linuksa często brakuje prostego narzędzia dającego poczucie, że komputer jest bezpieczny i sprawny. Profesjonalne skanery serwerowe zasypują użytkownika setkami linijek trudnego żargonu.
+W repozytorium znajdują się dwa osobne narzędzia do różnych zastosowań:
 
-**TuxCheck** rozwiązuje ten problem:
+| Skrypt | Wersja | Przeznaczenie | Systemy | Najważniejsze cechy |
+| :--- | :--- | :--- | :--- | :--- |
+| **`tuxcheck.sh`** | `0.4.0` | **Zwykli użytkownicy domowi (Desktop)** | Linux Mint / Ubuntu / Debian | Tryb szybki (~30–60s) lub pełny (~3–15m), Timeshift/SMART/UFW/AppArmor, opcjonalne `--redact`, generuje `00_AI_CONTEXT.md` |
+| **`tuxcheckpro.sh`** | `0.2.1` | **Małe serwery i VPS** | Debian / Ubuntu (Bash 4.0+) | Interaktywne menu ASCII z checkboxami (12 modułów), audyt WWW/TLS/PHP/WordPress/Docker/baz danych, niskie I/O, automatyczne maskowanie sekretów, `--fail-on` pod cron/CI |
 
-1. Uruchamia sprawdzone narzędzia linuksowe **bez zmieniania ustawień systemu**. Opcjonalna instalacja narzędzi i odświeżenie bazy ClamAV wymagają wyraźnej zgody.
-2. Tworzy zwięzłe raporty nastawione na AI, zamiast jednego gigantycznego zrzutu.
-3. Generuje **jeden plik do wklejenia** — `00_AI_CONTEXT.md` — z instrukcją, szybkimi faktami, automatycznymi obserwacjami, pokryciem skanu, ograniczeniami i streszczeniami etapów.
-4. Zostawia surowe dowody w osobnych plikach `0X_*.raw.txt`, więc AI czyta je tylko wtedy, gdy naprawdę potrzebuje szczegółów.
+---
 
-## Co nowego w 0.4.0
+## Bezpieczeństwo i zasada „tylko do odczytu”
 
-- **`00_AI_CONTEXT.md`** — jeden plik do wklejenia w czacie AI (wiele agentów ma limit 10 plików).
-- **Automatyczne obserwacje** (`UPD-001`, `DISK-001`, `BACKUP-001`, `NET-001`, …) z poziomem ważności i jasnym oznaczeniem, że to kandydaci, a nie werdykty.
-- **Szybkie fakty**, **pokrycie skanu**, **wersje narzędzi** i **jawne ograniczenia** w `00_SUMMARY.txt`.
-- **Filtrowanie szumu**: znane fałszywe alarmy rkhunter/chkrootkit, `lsof +L1` bez `memfd`/Chromium, grupowanie błędów `journalctl` i klasyfikacja wyników `debsums`.
-- **Poprawne parsery** aktualnych narzędzi: SMART NVMe/SATA, migawki Timeshift, licznik aktualizacji bezpieczeństwa, `reboot-required`, `unattended-upgrades`, ekspozycja UFW oraz `aa-status` (bez nieistniejącego `--summary`).
-- **Stabilne parsowanie**: narzędzia działają z `LC_ALL=C.UTF-8` (fallback `C`), a komunikaty interfejsu pozostają polskie lub angielskie.
-- **Prywatność**: `--redact` zastępuje nazwę komputera, użytkownika, ścieżki `/home/...` i adresy IP placeholderami.
-- **Automatyzacja**: `--yes` i `--no-install` do uruchomień bez interakcji (cron, CI, zdalna pomoc).
+* **Audyt nie zmienia systemu:** Żaden ze skryptów nie modyfikuje plików konfiguracyjnych, reguł zapory ani działających usług.
+* **Brak cichych instalacji:** Brakujące narzędzia diagnostyczne są instalowane przez `apt-get` (a baza wirusów ClamAV aktualizowana przez `freshclam`) wyłącznie po Twojej wyraźnej zgodzie. W `tuxcheck.sh` możesz dodatkowo użyć flagi `--no-install`, aby całkowicie zablokować instalację pakietów.
+* **Bezpieczne przerywanie (`Ctrl+C`):** Wciśnięcie `Ctrl+C` w trakcie skanowania przerywa tylko bieżący etap, zapisuje zebrane dotąd dane i pyta, czy kontynuować kolejne etapy.
+* **Sprawdź kod przed uruchomieniem:** Nigdy nie uruchamiaj w ciemno poleceń typu `curl ... | sudo bash`. Pobierz repozytorium i przejrzyj skrypty lokalnie (`less tuxcheck.sh` / `less tuxcheckpro.sh`).
 
-## Tryby skanowania
+---
 
-### 1. Tryb Podstawowy (`--basic`, ok. 30–60 sek.) — zalecany profilaktycznie
+## 1. `tuxcheck.sh` — Audyt domowego komputera
 
-- System, RAM/swap, miejsce na dysku i i-węzły, zaległe aktualizacje `apt`, licznik aktualizacji bezpieczeństwa, stan `reboot-required`, aktualizacje Flatpak
-- Stan migawek **Timeshift**, wiek ostatniej migawki i inne narzędzia backupu
-- Kondycja dysków (**SMART**), błędy integralności NVMe, sektory SATA, błędy I/O jądra i `pstore`
-- Nieudane usługi systemowe (z adnotacjami dla znanych nieszkodliwych) oraz zgrupowane błędy jądra/systemu
-- **UFW** i analiza ekspozycji (publiczne vs lokalne nasłuchy, ryzykowne porty, NFS/rpcbind, Docker, zdalny pulpit), stan SSH i **AppArmor**
-- Konta ludzkie, `lastlog`, konta UID 0, puste hasła, `sudo` NOPASSWD, `authorized_keys`, autostart GUI, `cron`, timery systemd i `/etc/ld.so.preload`
-- **Lynis** (`--quick`): ostrzeżenia, sugestie i hardening index
+Skrypt zaprojektowany z myślą o zwykłych użytkownikach domowych (zwłaszcza osobach przesiadających się z Windowsa), które chcą w prosty sposób sprawdzić kondycję sprzętu, aktualizacje, kopie zapasowe oraz podstawowe bezpieczeństwo systemu.
 
-### 2. Tryb Pełny (`--full`, ok. 3–15 min.) — głębsza weryfikacja
+### Co sprawdza
+* **Tryb podstawowy (`--basic`, 6 etapów):**
+  1. Informacje o systemie, RAM/swap, miejsce na dysku i inody, oczekujące aktualizacje APT/Flatpak, `unattended-upgrades` oraz migawki Timeshift
+  2. Kondycja fizyczna dysków (SMART dla SATA/NVMe), błędy I/O w logach jądra oraz zapisy awarii `pstore`
+  3. Usługi `systemd` z błędami, błędy krytyczne w `journalctl` (ostatnie 7 dni), zdarzenia OOM killer oraz coredumpy
+  4. Stan zapory (`UFW` / `nftables` / `iptables`), porty nasłuchujące publicznie vs lokalnie, porty Dockera, programy zdalnego pulpitu, serwer SSH i AppArmor
+  5. Konta użytkowników, puste hasła, konta `UID 0`, reguły `sudo` / `NOPASSWD`, klucze SSH, autostart graficzny (`~/.config/autostart`), własne jednostki/timery `systemd`, `cron` oraz `/etc/ld.so.preload`
+  6. Audyt bezpieczeństwa Lynis (ostrzeżenia i sugestie)
+* **Tryb pełny (`--full`, 9–10 etapów):**
+  * Wszystko z trybu podstawowego oraz dodatkowo:
+  * Głęboka inspekcja plików i jądra (SUID, Linux capabilities, moduły jądra OOT, `lsof +L1`)
+  * Weryfikacja integralności plików pakietów (`debsums`)
+  * Skanery rootkitów (`rkhunter` i `chkrootkit`)
+  * Opcjonalny skan antywirusowy ClamAV katalogu `/home` (skrypt pyta przed instalacją i pobraniem bazy sygnatur ~250 MB)
 
-Wszystko z trybu Podstawowego oraz dodatkowo:
-
-- Pliki SUID/SGID z informacją o pakiecie, *capabilities*, pliki niezmienne, przefiltrowany `lsof +L1`, moduły jądra załadowane i obecne na dysku
-- Taint jądra, podstawowy hardening sysctl, mitygacje CPU, stan Secure Boot i opcje montowania
-- Weryfikacja integralności pakietów (**debsums**), podzielona na zmienione binarki i pliki konfiguracyjne/dane
-- **rkhunter** i **chkrootkit** z wykrywaniem zmiany systemu, wiekiem bazy i filtrowaniem znanych fałszywych alarmów
-- Opcjonalny skan antywirusowy **ClamAV** dla `/home`
-
-## Wspierane systemy
-
-- **Linux Mint**
-- **Ubuntu** i oficjalne odmiany
-- **Debian**
-
-*(Szukamy ochotników do wsparcia Fedora/RHEL i Arch przez Pull Request!)*
-
-## Szybki start
-
-> ⚠️ **Zasada bezpieczeństwa:** Nigdy nie uruchamiaj obcych skryptów komendą `curl ... | sudo bash`. Zawsze najpierw pobierz skrypt i obejrzyj jego kod.
-
+### Szybki start (`tuxcheck.sh`)
 ```bash
 git clone https://github.com/WaszInformatyk/TuxCheck.git
 cd TuxCheck
-less tuxcheck.sh          # przejrzyj kod przed uruchomieniem
-sudo bash tuxcheck.sh     # tryb interaktywny (wybór języka i trybu skanu)
+less tuxcheck.sh
+sudo bash tuxcheck.sh
 ```
 
-## Opcje linii poleceń
-
+### Opcje wiersza poleceń (`tuxcheck.sh`)
 ```text
--b, --basic           Szybki przegląd profilaktyczny (ok. 30-60 sek.)
--f, --full            Pełny audyt bezpieczeństwa (ok. 3-15 min.)
--l, --lang <en|pl>    Język interfejsu i raportu (domyślnie: autodetekcja)
--o, --output <dir>    Katalog nadrzędny dla folderu raportu
-    --redact          Zastąp nazwę hosta, użytkownika, ścieżki /home i adresy IP
--y, --yes             Przyjmij domyślne odpowiedzi (bez interakcji)
-    --no-install      Nigdy nie instaluj brakujących pakietów
--h, --help            Pomoc
+Użycie:
+  sudo bash tuxcheck.sh [OPCJE]
+
+Opcje:
+  -b, --basic           Szybki przegląd profilaktyczny (ok. 30-60 sek.)
+  -f, --full            Pełny, głęboki audyt bezpieczeństwa (ok. 3-15 min.)
+  -l, --lang <en|pl>    Język interfejsu i raportu (domyślnie: wykrywany automatycznie)
+  -o, --output <dir>    Katalog nadrzędny dla folderu raportu (domyślnie: bieżący katalog)
+      --redact          Zastępuje nazwę hosta, użytkownika, ścieżki /home i adresy IP
+  -y, --yes             Przyjmuje domyślne odpowiedzi (tryb nieinteraktywny)
+      --no-install      Nigdy nie instaluje brakujących pakietów
+  -h, --help            Wyświetla pomoc
 ```
 
-Przykłady:
-
+**Przykłady:**
 ```bash
 sudo bash tuxcheck.sh --basic --lang pl
-sudo bash tuxcheck.sh --full --lang pl --redact --yes
 sudo bash tuxcheck.sh --full --lang pl --no-install -o ~/raporty
+sudo bash tuxcheck.sh --full --lang pl --redact --yes
 ```
 
-## Pliki wynikowe
+---
 
-```text
-00_AI_CONTEXT.md      <- wklej to do czatu AI (jeden bundle)
-00_SUMMARY.txt        <- manifest, instrukcja, fakty, pokrycie
-AGENTS.md             <- kontrakt analizy dla OpenCode / agentów kodujących
-01..10_*.txt          <- pełne dowody dla poszczególnych etapów
-0X_*.raw.txt          <- surowe logi (journal, skanery rootkitów, ClamAV)
-```
+## 2. `tuxcheckpro.sh` — Audyt małych serwerów i VPS
 
-## Prywatność
+Modułowy skrypt audytowy z interaktywnym menu tekstowym (checkboxy w czystym Bashu), przeznaczony dla administratorów małych serwerów i VPS opartych na Debianie lub Ubuntu.
 
-Skrypt celowo **nie zbiera** historii poleceń `.bash_history`, haseł z `/etc/shadow` ani prywatnych kluczy SSH. Raport nadal zawiera jednak nazwę komputera, użytkownika, ścieżki `/home` i lokalne adresy IP.
+### Czym różni się od `tuxcheck.sh`
+* **12 modułów do wyboru** (domyślnie zaznaczone `01–10`; cięższe skany I/O `11–12` odznaczone):
+  1. System, Jądro i RAID (`needrestart`, ryzyko OOM dla RAM/swap, progi zajętości dysków i inodów, `mdadm`/`zpool`, aktualizacje bezpieczeństwa APT)
+  2. Dyski (SMART) i Sprzęt (`lsblk`, wykrywanie dysków wirtualnych, `smartctl`, `pstore`, `dmesg`)
+  3. Systemd i Logi (`failed` units, `systemd-analyze security`, błędy z 48h w `journalctl`)
+  4. Sieć, Zapora i BruteForce (`UFW`/`nft`/`iptables` + weryfikacja obejścia przez `DOCKER-USER`, powiązanie portów z usługami `systemd`, `sshd -T`, Fail2Ban/CrowdSec, statystyki ataków SSH)
+  5. WWW (Nginx/Apache) i TLS (`nginx -t`, realny test negocjacji TLS 1.0–1.3, nagłówki bezpieczeństwa w konfiguracji i w rzeczywistej odpowiedzi HTTPS, ważność certyfikatów Certbot/SSL i gotowość odnowienia)
+  6. PHP i WordPress (`php.ini` hardening, PHP-FPM, sumy kontrolne WordPressa)
+  7. Docker i Kontenery (`privileged`, `docker.sock`, porty na `0.0.0.0`, testy bezpieczeństwa)
+  8. Bazy danych — ekspozycja sieciowa (sprawdzenie bindowania MariaDB/MySQL/PostgreSQL/Redis)
+  9. Konta, Cron i Jądro (`UID 0`, `sudo`, klucze SSH, `lsof +L1`, moduły OOT)
+  10. Audyt serwera Lynis
+  11. Integralność i Rootkity (`debsums`, `rkhunter`, `chkrootkit` — niski priorytet I/O)
+  12. CVE i Malware WWW (`Trivy` jeśli zainstalowany ręcznie, `ClamAV` na `/var/www`)
+* **Automatyczne maskowanie sekretów:** Zapisywane pliki `.txt` są filtrowane z haseł, tokenów Bearer, kluczy AWS/GitHub/GitLab/API, bloków kluczy prywatnych oraz poświadczeń w adresach URL.
+* **Niskie obciążenie I/O:** Ciężkie operacje uruchamiane są przez `nice -n 19` oraz `ionice -c 3`.
+* **Ranking znalezisk i wsparcie dla cron/CI:** Klasyfikuje problemy jako `CRITICAL > HIGH > MEDIUM > LOW` bezpośrednio na podstawie wyjścia narzędzi i udostępnia flagę `--fail-on <sev>` (kod wyjścia `2`).
 
-- Użyj `--redact` przed publikacją raportu lub wklejeniem go do publicznego czatu.
-- Redakcja zamienia nazwę hosta na `HOST`, użytkownika na `USER`, `/home/...` na `/home/USER`, adresy IPv4 na `IP_ADDR`, a adresy IPv6 na `IPV6_ADDR` (zachowując czytelne `0.0.0.0` i `127.0.0.1`).
-
-## Jak analizować wyniki z pomocą AI?
-
-### Opcja A: OpenCode w terminalu (najwygodniejsza)
-
+### Szybki start (`tuxcheckpro.sh`)
 ```bash
-cd ~/Pulpit/tuxcheck_RRRR-MM-DD_GG-MM-SS
-opencode
+sudo bash tuxcheckpro.sh
 ```
 
-OpenCode automatycznie wczyta `AGENTS.md`. Wystarczy wpisać:
+**Sterowanie w menu interaktywnym:**
+* `Strzałki góra/dół` (lub `j`/`k`, `w`/`s`): przesuwanie kursora
+* `Spacja`: zaznacz / odznacz `[X]` / `[ ]`
+* `A` / `N`: zaznacz wszystko / odznacz wszystko
+* `Enter`: uruchom zaznaczone moduły
+* `Q`: wyjście
 
-> *"Przeanalizuj ten raport i napisz prostym językiem, czy mój komputer jest bezpieczny i co warto poprawić."*
+### Opcje wiersza poleceń (`tuxcheckpro.sh`)
+```text
+Użycie:
+  sudo bash tuxcheckpro.sh [OPCJE]
 
-### Opcja B: Czat AI w przeglądarce (ChatGPT, Claude, Gemini)
+Opcje:
+  --defaults            Uruchamia domyślne 10 modułów serwerowych bez menu
+  --all                 Uruchamia wszystkie 12 modułów (w tym ciężkie skany) bez menu
+  -l, --lang <en|pl>    Język interfejsu oraz pliku AGENTS.md (domyślnie: auto)
+  -o, --output <dir>    Katalog nadrzędny dla folderu raportu (domyślnie: bieżący katalog)
+  --fail-on <sev>       Zwraca kod wyjścia 2, gdy znaleziono problem o wadze >= <sev>
+                        (critical|high|medium|low) - przydatne w cron / CI
+  -h, --help            Wyświetla pomoc
+```
 
-1. Wklej lub załącz najpierw **`00_AI_CONTEXT.md`**.
-2. Dołącz konkretny plik `0X_*.txt` tylko wtedy, gdy AI poprosi o szczegóły.
-3. Plik `0X_*.raw.txt` dołączaj wyłącznie na wyraźne żądanie — to surowe dowody.
+---
 
-Raport oddziela **fakty** od **automatycznych obserwacji**. Obserwacje są kandydatami do weryfikacji, a nie diagnozą.
+## Jak wykorzystać raporty z AI
 
-## Zapraszamy do testów i rozwoju! 🚀
+Oba skrypty zapisują raporty w osobnym katalogu ze znacznikiem czasu (po uruchomieniu przez `sudo` właściciel katalogu jest automatycznie przywracany na zwykłego użytkownika z `$SUDO_USER`):
 
-- Przetestuj skrypt na swoim Linux Mint / Ubuntu / Debianie i zgłoś w **Issues** błędy lub fałszywe alarmy.
-- **Dodaj język!** Wszystkie teksty interfejsu są w `load_locale_en()` / `load_locale_pl()` w `tuxcheck.sh`.
-- **Dodaj wsparcie innych dystrybucji** (`dnf` / `pacman` / `rpm -Va`).
+* **Pliki z `tuxcheck.sh`:** `00_SUMMARY.txt`, `00_AI_CONTEXT.md`, `AGENTS.md` oraz pliki z poszczególnych etapów (`01_*.txt` itd.).
+  * **Czaty AI w przeglądarce** (ChatGPT, Claude, Gemini): wklej najpierw `00_AI_CONTEXT.md` (przed wysłaniem użyj flagi `--redact`, jeśli chcesz zamaskować nazwę hosta, użytkownika i adresy IP).
+  * **Agenci AI w terminalu** (np. OpenCode): uruchom agenta w folderze z raportami i poproś o analizę audytu.
+* **Pliki z `tuxcheckpro.sh`:** `00_SUMMARY.txt` (zawiera sumę SHA-256 skryptu, posortowane `ZNALEZISKA`, sekcję `POKRYCIE` oraz statusy etapów `[OK]`, `[NOTE:rc]`, `[KILLED:sig]`, `[INTERRUPTED]`), `AGENTS.md` i logi modułów (`01_*.txt` itd.).
+
+---
+
+## Wymagania
+
+* Debian, Ubuntu lub Linux Mint (system oparty o `apt-get`)
+* Bash `4.0+`
+* Uprawnienia `root` (`sudo`) do odczytu logów systemowych, danych SMART, reguł zapory oraz konfiguracji SSH / `/etc/shadow`
+
+---
 
 ## Licencja
 
-Projekt udostępniony na licencji **GNU General Public License v3.0 (GPL-3.0-or-later)** – szczegóły w pliku [LICENSE](LICENSE).
+Projekt jest udostępniany na licencji **GNU General Public License v3.0 lub nowszej** (`GPL-3.0-or-later`). Szczegóły w pliku [LICENSE](LICENSE).
