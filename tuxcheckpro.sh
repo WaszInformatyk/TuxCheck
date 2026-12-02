@@ -366,6 +366,8 @@ fix_permissions() {
   fi
 }
 
+# Invoked indirectly by the EXIT trap below (ShellCheck cannot model that call).
+# shellcheck disable=SC2317
 on_exit() {
   restore_cursor
   if [ -n "${OUT_DIR:-}" ] && [ -d "${OUT_DIR:-}" ]; then
@@ -535,7 +537,8 @@ fi
 
 mkdir -p -- "$BASE_DIR"
 OUT_DIR="${BASE_DIR%/}/tuxcheckpro_${TIMESTAMP}"
-mkdir -m 700 -p -- "$OUT_DIR"
+mkdir -p -- "$OUT_DIR"
+chmod 700 -- "$OUT_DIR"
 
 SUMMARY_FILE="${OUT_DIR}/00_SUMMARY.txt"
 AGENTS_FILE="${OUT_DIR}/AGENTS.md"
@@ -650,6 +653,8 @@ INTERRUPTED_STAGE=0
 STOP_AUDIT=0
 IN_RUN_STEP=0
 
+# Invoked indirectly by the INT trap below (ShellCheck cannot model that call).
+# shellcheck disable=SC2317
 handle_sigint() {
   if [ "$IN_RUN_STEP" -eq 1 ] && [ -n "$CURRENT_CMD_PID" ]; then
     INTERRUPTED_STAGE=1
