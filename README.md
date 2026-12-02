@@ -4,7 +4,7 @@
 
 **TuxCheck** is a collection of read-only Bash audit scripts for Debian-based Linux systems that produce structured, AI-ready diagnostic reports.
 
-> **Project status:** Work in progress. Active development is currently paused due to limited availability, so new features, pull requests, and community testing are on hold for now.
+> **Project status:** Work in progress. Active development is currently paused due to limited availability, so new features, pull requests are on hold for now.
 
 The repository contains two separate tools tailored to different use cases:
 
